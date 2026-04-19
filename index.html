@@ -1,0 +1,212 @@
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json, hashlib, random
+
+PORT = 8000
+
+# ─────────────────────────────
+# JUANA — ENGINE
+# ─────────────────────────────
+def map_input(text):
+    h = hashlib.sha256(text.encode()).hexdigest()
+    return int(h, 16) % 125
+
+# ─────────────────────────────
+# HTML (FULL SYSTEM)
+# ─────────────────────────────
+HTML = """
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>PRAXIPENT</title>
+<style>
+body { margin:0; overflow:hidden; background:#05070a; }
+#ui {
+ position:absolute;
+ top:10px;
+ left:10px;
+ z-index:10;
+}
+input,button{
+ display:block;
+ margin:5px;
+ background:#05070a;
+ color:#9fb3ff;
+ border:1px solid #5a6fff;
+ padding:6px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+<input id="inputBox" placeholder="input...">
+<button onclick="send()">ENTER</button>
+<button onclick="step()">STEP</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.155.0/build/three.min.js"></script>
+
+<script>
+
+// SCENE
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 1000);
+camera.position.z = 18;
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// GRID
+let nodes = [];
+let trajectory = [];
+let ghosts = [];
+let activeIndex = 62;
+
+const geo = new THREE.SphereGeometry(0.15,10,10);
+
+for(let x=0;x<5;x++){
+ for(let y=0;y<5;y++){
+  for(let z=0;z<5;z++){
+   let m = new THREE.MeshBasicMaterial({color:0x2a3a4a});
+   let mesh = new THREE.Mesh(geo,m);
+   mesh.position.set((x-2)*2,(y-2)*2,(z-2)*2);
+   scene.add(mesh);
+   nodes.push(mesh);
+}}}
+
+// MIRRA
+const light = new THREE.PointLight(0xffcc88,1.5,40);
+scene.add(light);
+
+// GEMMA
+let lines = new THREE.Group();
+scene.add(lines);
+
+function updateGemma(){
+ lines.clear();
+ for(let i=0;i<trajectory.length-1;i++){
+  let a = nodes[trajectory[i]];
+  let b = nodes[trajectory[i+1]];
+  let g = new THREE.BufferGeometry().setFromPoints([a.position,b.position]);
+  lines.add(new THREE.Line(g,new THREE.LineBasicMaterial({color:0x6a7cff})));
+ }
+}
+
+// GHOSTS
+function ghost(i){
+ let g = new THREE.Mesh(
+  new THREE.SphereGeometry(0.1,8,8),
+  new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.25})
+ );
+ g.position.copy(nodes[i].position);
+ scene.add(g);
+ ghosts.push(g);
+ if(ghosts.length>5) scene.remove(ghosts.shift());
+}
+
+// AHA
+function aha(){
+ scene.background = new THREE.Color(0xffffff);
+ setTimeout(()=>scene.background=new THREE.Color(0x05070a),80);
+}
+
+// UPDATE
+function update(i){
+
+ ghost(activeIndex);
+
+ activeIndex=i;
+ trajectory.push(i);
+ if(trajectory.length>5) trajectory.shift();
+
+ nodes.forEach(n=>n.material.color.set(0x2a3a4a));
+ nodes[i].material.color.set(0x00ffd5);
+
+ light.position.copy(nodes[i].position);
+
+ if(trajectory.slice(0,-1).includes(i)) aha();
+
+ updateGemma();
+}
+
+// CAMERA
+function cam(){
+ let t = nodes[activeIndex].position;
+ camera.position.lerp(new THREE.Vector3(t.x,t.y,t.z+6),0.05);
+}
+
+// API CALL
+async function send(){
+ let val = document.getElementById("inputBox").value;
+
+ let r = await fetch("/state",{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({mode:"input",input:val})
+ });
+
+ let d = await r.json();
+ update(d.index);
+}
+
+async function step(){
+ let r = await fetch("/state",{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({mode:"random"})
+ });
+
+ let d = await r.json();
+ update(d.index);
+}
+
+// LOOP
+function animate(){
+ requestAnimationFrame(animate);
+ scene.rotation.y+=0.001;
+ scene.rotation.x+=0.0005;
+ cam();
+ renderer.render(scene,camera);
+}
+animate();
+
+</script>
+</body>
+</html>
+"""
+
+# ─────────────────────────────
+# SERVER
+# ─────────────────────────────
+class Handler(BaseHTTPRequestHandler):
+
+    def do_GET(self):
+        if self.path == "/":
+            self.send_response(200)
+            self.send_header("Content-type","text/html")
+            self.end_headers()
+            self.wfile.write(HTML.encode())
+
+    def do_POST(self):
+        if self.path == "/state":
+            length = int(self.headers['Content-Length'])
+            data = json.loads(self.rfile.read(length))
+
+            if data.get("mode") == "input":
+                index = map_input(data.get("input",""))
+            else:
+                index = random.randint(0,124)
+
+            self.send_response(200)
+            self.send_header("Content-type","application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"index":index}).encode())
+
+# ─────────────────────────────
+# RUN
+# ─────────────────────────────
+print(f"🪬 PRAXIPENT running → http://localhost:{PORT}")
+HTTPServer(("localhost", PORT), Handler).serve_forever()
